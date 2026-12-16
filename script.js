@@ -488,4 +488,350 @@
     bombs.push({
       mesh,
       vel: forward.multiplyScalar(player.speed * 0.95),
-      life
+      life: 14
+    });
+    showBanner('ORDNANCE RELEASED');
+  }
+
+  function createExplosion(pos, scale = 1) {
+    sfx.playExplosion();
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(6 * scale, 12, 12),
+      new THREE.MeshBasicMaterial({ color: 0xff7711, transparent: true, opacity: 0.95 })
+    );
+    mesh.position.copy(pos);
+    scene.add(mesh);
+    explosions.push({ mesh, age: 0, maxAge: 0.65, scale });
+  }
+
+  // ==========================================
+  // 7. TARGET LOCK & BOMB IMPACT PREDICTION
+  // ==========================================
+  const lockBox = document.getElementById('lock-box');
+  const bombReticle = document.getElementById('bomb-reticle');
+
+  function updateTargeting() {
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(player.quat);
+    let bestEnemy = null;
+    let bestScore = 0.88;
+
+    for (const enemy of enemies) {
+      const toEnemy = enemy.pos.clone().sub(player.pos);
+      const dist = toEnemy.length();
+      if (dist > 3500) continue;
+      const align = forward.dot(toEnemy.normalize());
+      if (align > bestScore) {
+        bestScore = align;
+        bestEnemy = enemy;
+      }
+    }
+    lockedTarget = bestEnemy;
+
+    if (lockedTarget && AIRCRAFT_SPECS[player.type].missiles > 0) {
+      const proj = lockedTarget.pos.clone().project(camera);
+      if (proj.z < 1) {
+        lockBox.style.display = 'block';
+        lockBox.style.left = `${(proj.x * 0.5 + 0.5) * window.innerWidth}px`;
+        lockBox.style.top = `${(-proj.y * 0.5 + 0.5) * window.innerHeight}px`;
+      } else {
+        lockBox.style.display = 'none';
+      }
+    } else {
+      lockBox.style.display = 'none';
+    }
+
+    if (player.bombs > 0) {
+      const groundY = Math.max(terrainHeightAt(player.pos.x, player.pos.z), BIOMES[currentBiomeKey].waterLevel);
+      const h = Math.max(5, player.pos.y - groundY);
+      const g = 38;
+      const tFall = Math.sqrt((2 * h) / g);
+      const impact = player.pos.clone().addScaledVector(forward, player.speed * 0.95 * tFall);
+      impact.y = groundY;
+
+      const proj = impact.project(camera);
+      if (proj.z < 1) {
+        bombReticle.style.display = 'block';
+        bombReticle.style.left = `${(proj.x * 0.5 + 0.5) * window.innerWidth}px`;
+        bombReticle.style.top = `${(-proj.y * 0.5 + 0.5) * window.innerHeight}px`;
+      } else {
+        bombReticle.style.display = 'none';
+      }
+    } else {
+      bombReticle.style.display = 'none';
+    }
+  }
+
+  // ==========================================
+  // 8. RADAR & HUD RENDERING
+  // ==========================================
+  const radarCanvas = document.getElementById('radar-canvas');
+  const rCtx = radarCanvas.getContext('2d');
+
+  function drawRadar() {
+    rCtx.clearRect(0, 0, 150, 150);
+    rCtx.strokeStyle = 'rgba(57, 255, 136, 0.25)';
+    rCtx.beginPath();
+    rCtx.arc(75, 75, 35, 0, Math.PI * 2);
+    rCtx.arc(75, 75, 68, 0, Math.PI * 2);
+    rCtx.moveTo(75, 0);
+    rCtx.lineTo(75, 150);
+    rCtx.moveTo(0, 75);
+    rCtx.lineTo(150, 75);
+    rCtx.stroke();
+
+    rCtx.fillStyle = '#39ff88';
+    rCtx.beginPath();
+    rCtx.moveTo(75, 69);
+    rCtx.lineTo(70, 80);
+    rCtx.lineTo(80, 80);
+    rCtx.fill();
+
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(player.quat);
+    const yaw = Math.atan2(forward.x, forward.z);
+
+    for (const enemy of enemies) {
+      const dx = enemy.pos.x - player.pos.x;
+      const dz = enemy.pos.z - player.pos.z;
+      const scale = 70 / 3500;
+      const rx = (dx * Math.cos(yaw) - dz * Math.sin(yaw)) * scale;
+      const rz = (dx * Math.sin(yaw) + dz * Math.cos(yaw)) * scale;
+      if (Math.hypot(rx, rz) < 70) {
+        rCtx.fillStyle = enemy === lockedTarget ? '#ffbe2e' : '#ff3b3b';
+        rCtx.beginPath();
+        rCtx.arc(75 - rx, 75 - rz, 3.5, 0, Math.PI * 2);
+        rCtx.fill();
+      }
+    }
+  }
+
+  // ==========================================
+  // 9. MAIN FLIGHT PHYSICS & SIMULATION LOOP
+  // ==========================================
+  const clock = new THREE.Clock();
+
+  function updateSimulation(dt) {
+    const spec = AIRCRAFT_SPECS[player.type];
+
+    if (keys['ShiftLeft'] || keys['ShiftRight']) player.throttle = Math.min(1, player.throttle + dt * 0.45);
+    if (keys['ControlLeft'] || keys['ControlRight']) player.throttle = Math.max(0.1, player.throttle - dt * 0.45);
+
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(player.quat);
+    const pitchFactor = -forward.y;
+    const targetSpeed = spec.minSpeed + player.throttle * (spec.maxSpeed - spec.minSpeed);
+    player.speed += ((targetSpeed - player.speed) * 0.8 + pitchFactor * 38) * dt;
+    player.speed = Math.max(25, Math.min(spec.maxSpeed * 1.15, player.speed));
+
+    let pitchInput = 0, rollInput = 0, yawInput = 0;
+    if (keys['KeyW'] || keys['ArrowUp']) pitchInput = 1;
+    if (keys['KeyS'] || keys['ArrowDown']) pitchInput = -1;
+    if (keys['KeyA'] || keys['ArrowLeft']) rollInput = -1;
+    if (keys['KeyD'] || keys['ArrowRight']) rollInput = 1;
+    if (keys['KeyQ']) yawInput = 1;
+    if (keys['KeyE']) yawInput = -1;
+
+    const rotQuat = new THREE.Quaternion();
+    const euler = new THREE.Euler(
+      pitchInput * spec.turnRate * dt,
+      yawInput * (spec.turnRate * 0.55) * dt,
+      rollInput * spec.rollRate * dt,
+      'YXZ'
+    );
+    rotQuat.setFromEuler(euler);
+    player.quat.multiply(rotQuat).normalize();
+
+    const isStalling = player.speed < spec.minSpeed * 0.92;
+    const lift = Math.min(1, (player.speed / spec.minSpeed) * spec.liftFactor);
+    const gravitySink = (1 - lift) * 28;
+
+    player.pos.addScaledVector(forward, player.speed * dt);
+    player.pos.y -= gravitySink * dt;
+
+    const floorY = Math.max(terrainHeightAt(player.pos.x, player.pos.z), BIOMES[currentBiomeKey].waterLevel) + 4;
+    if (player.pos.y < floorY) {
+      player.pos.y = floorY;
+      createExplosion(player.pos, 1.5);
+      player.pos.y += 260;
+      showBanner('TERRAIN IMPACT // AUTO-RECOVERY ENGAGED');
+    }
+
+    player.mesh.position.copy(player.pos);
+    player.mesh.quaternion.copy(player.quat);
+
+    const prop = player.mesh.getObjectByName('propeller');
+    if (prop) prop.rotation.z += dt * 45;
+
+    if (player.cockpitView) {
+      const eyeOffset = new THREE.Vector3(0, 1.2, 2.8).applyQuaternion(player.quat);
+      camera.position.copy(player.pos).add(eyeOffset);
+      const lookTarget = player.pos.clone().addScaledVector(forward, 120);
+      camera.up.set(0, 1, 0).applyQuaternion(player.quat);
+      camera.lookAt(lookTarget);
+    } else {
+      const chaseOffset = new THREE.Vector3(0, 5.5, -24).applyQuaternion(player.quat);
+      camera.position.lerp(player.pos.clone().add(chaseOffset), Math.min(1, dt * 10));
+      camera.up.set(0, 1, 0).applyQuaternion(player.quat);
+      camera.lookAt(player.pos.clone().addScaledVector(forward, 30));
+    }
+
+    if (player.gunCooldown > 0) player.gunCooldown -= dt;
+    if (keys['Space']) fireCannon();
+
+    // Update Bullets
+    for (let i = bullets.length - 1; i >= 0; i--) {
+      const b = bullets[i];
+      b.life -= dt;
+      b.mesh.position.addScaledVector(b.vel, dt);
+      let hit = false;
+      for (let j = enemies.length - 1; j >= 0; j--) {
+        if (b.mesh.position.distanceTo(enemies[j].pos) < 16) {
+          enemies[j].hp--;
+          hit = true;
+          if (enemies[j].hp <= 0) {
+            createExplosion(enemies[j].pos, 1.8);
+            scene.remove(enemies[j].mesh);
+            enemies.splice(j, 1);
+            player.score += 250;
+            showBanner('HOSTILE DESTROYED +250');
+          }
+          break;
+        }
+      }
+      if (hit || b.life <= 0) {
+        scene.remove(b.mesh);
+        bullets.splice(i, 1);
+      }
+    }
+
+    // Update Homing Missiles
+    for (let i = missiles.length - 1; i >= 0; i--) {
+      const m = missiles[i];
+      m.life -= dt;
+      if (m.target && enemies.includes(m.target)) {
+        const desired = m.target.pos.clone().sub(m.mesh.position).normalize().multiplyScalar(m.vel.length());
+        m.vel.lerp(desired, Math.min(1, dt * 4.5));
+      }
+      m.mesh.position.addScaledVector(m.vel, dt);
+      m.mesh.lookAt(m.mesh.position.clone().add(m.vel));
+
+      let hit = false;
+      for (let j = enemies.length - 1; j >= 0; j--) {
+        if (m.mesh.position.distanceTo(enemies[j].pos) < 22) {
+          createExplosion(enemies[j].pos, 2.2);
+          scene.remove(enemies[j].mesh);
+          enemies.splice(j, 1);
+          player.score += 500;
+          showBanner('SPLASH ONE // MISSILE HIT +500');
+          hit = true;
+          break;
+        }
+      }
+      if (hit || m.life <= 0) {
+        scene.remove(m.mesh);
+        missiles.splice(i, 1);
+      }
+    }
+
+    // Update Bombs
+    for (let i = bombs.length - 1; i >= 0; i--) {
+      const b = bombs[i];
+      b.life -= dt;
+      b.vel.y -= 38 * dt;
+      b.mesh.position.addScaledVector(b.vel, dt);
+      const groundY = Math.max(terrainHeightAt(b.mesh.position.x, b.mesh.position.z), BIOMES[currentBiomeKey].waterLevel);
+      if (b.mesh.position.y <= groundY || b.life <= 0) {
+        createExplosion(b.mesh.position, 3.2);
+        for (let k = propsGroup.children.length - 1; k >= 0; k--) {
+          const obj = propsGroup.children[k];
+          if (obj.position.distanceTo(b.mesh.position) < 95) {
+            propsGroup.remove(obj);
+            player.score += 400;
+            showBanner('GROUND TARGET OBLITERATED +400');
+          }
+        }
+        scene.remove(b.mesh);
+        bombs.splice(i, 1);
+      }
+    }
+
+    // Update Enemy Fighters
+    for (const enemy of enemies) {
+      enemy.aiTimer += dt;
+      const toPlayer = player.pos.clone().sub(enemy.pos);
+      const dist = toPlayer.length();
+      const desiredDir = dist > 500
+        ? toPlayer.normalize()
+        : new THREE.Vector3(Math.sin(enemy.aiTimer * 0.7), 0.05, Math.cos(enemy.aiTimer * 0.7)).normalize();
+
+      const targetQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), desiredDir);
+      enemy.quat.slerp(targetQuat, dt * 1.1);
+      const eFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(enemy.quat);
+      enemy.pos.addScaledVector(eFwd, enemy.speed * dt);
+      enemy.pos.y = Math.max(enemy.pos.y, terrainHeightAt(enemy.pos.x, enemy.pos.z) + 120);
+      enemy.mesh.quaternion.copy(enemy.quat);
+    }
+
+    // Update Explosions
+    for (let i = explosions.length - 1; i >= 0; i--) {
+      const ex = explosions[i];
+      ex.age += dt;
+      const s = 1 + (ex.age / ex.maxAge) * 4;
+      ex.mesh.scale.set(s, s, s);
+      ex.mesh.material.opacity = 1 - ex.age / ex.maxAge;
+      if (ex.age >= ex.maxAge) {
+        scene.remove(ex.mesh);
+        explosions.splice(i, 1);
+      }
+    }
+
+    // Update Telemetry & Audio
+    sfx.updateEngine(player.throttle, player.speed / spec.maxSpeed);
+    const heading = (Math.round((Math.atan2(forward.x, forward.z) * 180) / Math.PI) + 360) % 360;
+    document.getElementById('hud-speed').textContent = `${Math.round(player.speed * 3.1)} KTS`;
+    document.getElementById('hud-alt').textContent = `${Math.round(player.pos.y * 12)} FT`;
+    document.getElementById('hud-thr').textContent = `${Math.round(player.throttle * 100)}%`;
+    document.getElementById('hud-hdg').textContent = `${String(heading).padStart(3, '0')}°`;
+    document.getElementById('hud-stall').textContent = isStalling ? 'STALL WARN' : 'NOMINAL';
+    document.getElementById('hud-stall').style.color = isStalling ? '#ff3b3b' : '#ffffff';
+    document.getElementById('hud-gun').textContent = spec.hasGun ? 'READY' : 'N/A';
+    document.getElementById('hud-msl').textContent = player.missiles;
+    document.getElementById('hud-bomb').textContent = player.bombs;
+    document.getElementById('hud-enemies').textContent = enemies.length;
+    document.getElementById('hud-score').textContent = player.score;
+
+    updateTargeting();
+    drawRadar();
+  }
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+    updateSimulation(dt);
+    renderer.render(scene, camera);
+  }
+
+  // ==========================================
+  // 10. UI EVENT BINDINGS & BOOTSTRAP
+  // ==========================================
+  document.getElementById('plane-select').addEventListener('change', e => setPlayerAircraft(e.target.value));
+  document.getElementById('biome-select').addEventListener('change', e => buildBiome(e.target.value));
+  document.getElementById('time-select').addEventListener('change', e => applyTimeOfDay(e.target.value));
+  document.getElementById('cam-btn').addEventListener('click', toggleCamera);
+  document.getElementById('respawn-btn').addEventListener('click', () => spawnSquadron(4));
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  document.getElementById('start-btn').addEventListener('click', () => {
+    sfx.init();
+    document.getElementById('start-overlay').style.display = 'none';
+    buildBiome('alpine');
+    applyTimeOfDay('day');
+    setPlayerAircraft('f22');
+    spawnSquadron(4);
+    clock.start();
+    animate();
+  });
+})();
