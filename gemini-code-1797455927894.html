@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Flight Simulator — Tactical &amp; Free Flight</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+
+  <div id="start-overlay">
+    <h1>SKYWARD // 3D FLIGHT SIMULATOR</h1>
+    <p>
+      Pilot 4 switchable aircraft across 4 biomes and 3 lighting modes. Engage enemy fighter squadrons with
+      rotary cannons, heat-seeking missiles, and precision ground bombs.
+    </p>
+    <button id="start-btn">LAUNCH FLIGHT DECK</button>
+  </div>
+
+  <div id="banner"></div>
+
+  <div id="center-hud">
+    <div id="crosshair"></div>
+  </div>
+  <div id="lock-box"><span id="lock-label">LOCK // TARGET</span></div>
+  <div id="bomb-reticle"></div>
+
+  <div id="hud">
+    <div class="hud-top">
+      <div class="panel">
+        <h3>FLIGHT TELEMETRY</h3>
+        <div class="stat-row"><span>AIRCRAFT:</span><span class="val" id="hud-plane">Falcon F-22</span></div>
+        <div class="stat-row"><span>AIRSPEED:</span><span class="val" id="hud-speed">0 KTS</span></div>
+        <div class="stat-row"><span>ALTITUDE:</span><span class="val" id="hud-alt">0 FT</span></div>
+        <div class="stat-row"><span>THROTTLE:</span><span class="val" id="hud-thr">50%</span></div>
+        <div class="stat-row"><span>HEADING:</span><span class="val" id="hud-hdg">000°</span></div>
+        <div class="stat-row"><span>STATUS:</span><span class="val" id="hud-stall">NOMINAL</span></div>
+      </div>
+
+      <div class="panel" style="text-align:center;">
+        <h3>TACTICAL RADAR</h3>
+        <div id="radar-wrap"><canvas id="radar-canvas" width="150" height="150"></canvas></div>
+        <div class="stat-row" style="margin-top:6px;"><span>HOSTILES:</span><span class="val" id="hud-enemies">0</span></div>
+        <div class="stat-row"><span>SCORE:</span><span class="val" id="hud-score">0</span></div>
+      </div>
+
+      <div class="panel">
+        <h3>ORDNANCE &amp; SYSTEMS</h3>
+        <div class="stat-row"><span>CANNON:</span><span class="val" id="hud-gun">READY</span></div>
+        <div class="stat-row"><span>MISSILES:</span><span class="val" id="hud-msl">8</span></div>
+        <div class="stat-row"><span>BOMBS:</span><span class="val" id="hud-bomb">6</span></div>
+        <div class="stat-row"><span>CAMERA:</span><span class="val" id="hud-cam">CHASE</span></div>
+        <div class="stat-row"><span>BIOME:</span><span class="val" id="hud-biome">Alpine Peaks</span></div>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <div class="controls-bar">
+        <select id="plane-select" title="Switch Aircraft">
+          <option value="f22">Falcon F-22 (Fighter)</option>
+          <option value="b52">B-52 Sky Fortress (Bomber)</option>
+          <option value="scout">Aerobatic Scout (Prop)</option>
+          <option value="darkstar">Darkstar Stealth (Hypersonic)</option>
+        </select>
+        <select id="biome-select" title="Switch Biome">
+          <option value="alpine">Alpine Peaks</option>
+          <option value="archipelago">Tropical Archipelago</option>
+          <option value="canyon">Red Rock Canyon</option>
+          <option value="arctic">Arctic Tundra</option>
+        </select>
+        <select id="time-select" title="Time of Day">
+          <option value="day">Daylight</option>
+          <option value="sunset">Golden Sunset</option>
+          <option value="night">Night Ops</option>
+        </select>
+        <button id="cam-btn">Camera [C]</button>
+        <button id="respawn-btn">Spawn Hostiles [R]</button>
+      </div>
+
+      <div class="panel key-help">
+        <strong>CONTROLS:</strong> W/S Pitch | A/D Roll | Q/E Yaw | Shift/Ctrl Throttle<br/>
+        <strong>WEAPONS:</strong> Space: Cannon | M: Homing Missile | B: Drop Bomb | C: Cockpit/Chase
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
+  <script src="./script.js"></script>
+</body>
+</html>
